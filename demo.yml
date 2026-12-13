@@ -1,0 +1,25 @@
+name: demo
+on:
+  schedule:
+    - cron: '7 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: demo
+jobs:
+  agenti:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node demo.js
+      - run: |
+          git config user.name omeostasi-bot
+          git config user.email bot@users.noreply.github.com
+          git add stato.json REPORT.md
+          git commit -m aggiornamento
+          git pull --rebase
+          git push
