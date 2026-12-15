@@ -1,6 +1,7 @@
-// Omeostasi demo: 4 agenti, 4 portafogli finti da 1000 euro. Nessun ordine vero, nessuna chiave.
+// Omeostasi demo v2: 4 agenti, 4 portafogli finti da 1000 euro. Nessun ordine vero, nessuna chiave.
+// Ripassa ogni ora mancante: i risultati non dipendono da quanti giri GitHub salta.
 const fs = require('fs');
-const HOUR = 36e5, SIZE = 100, SLOTS = 3, HOLD = 4 * HOUR, COST = .0012;
+const HOUR = 36e5, SIZE = 100, SLOTS = 3, HOLD = 4, COST = .0015;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const sum = a => a.reduce((x, y) => x + y, 0);
 
@@ -18,17 +19,26 @@ async function market() {
   const all = [];
   for (const dex of ['', 'xyz']) {
     const [meta, ctx] = await info({ type: 'metaAndAssetCtxs', dex });
-    meta.universe.forEach((a, i) => { const px = +ctx[i].midPx; if (!a.isDelisted && px) all.push({ coin: a.name, vol: +ctx[i].dayNtlVlm, px }); });
+    meta.universe.forEach((a, i) => { if (!a.isDelisted) all.push({ coin: a.name, vol: +ctx[i].dayNtlVlm }); });
   }
   const top = all.sort((a, b) => b.vol - a.vol).slice(0, 40), now = Date.now();
   for (const m of top) {
-    const d = await info({ type: 'candleSnapshot', req: { coin: m.coin, interval: '1h', startTime: now - 200 * HOUR, endTime: now } });
-    const c = d.filter(k => k.t + HOUR <= now).map(k => +k.c);
-    m.r = c.slice(1).map((x, i) => Math.log(x / c[i]));
-    m.sd = Math.sqrt(sum(m.r.slice(-48).map(x => x * x)) / 48);
+    const d = await info({ type: 'candleSnapshot', req: { coin: m.coin, interval: '1h', startTime: now - 220 * HOUR, endTime: now } });
+    const k = d.filter(x => x.t + HOUR <= now);
+    m.t = k.map(x => x.t); m.c = k.map(x => +x.c);
     await sleep(500);
   }
-  return { px: Object.fromEntries(all.map(a => [a.coin, a.px])), top: top.filter(m => m.r.length > 100 && m.sd > 0) };
+  return top.filter(m => m.c.length > 150);
+}
+
+// cosa si vedeva alla fine dell'ora T: solo candele gia' chiuse
+function view(m, T) {
+  const i = m.t.indexOf(T - HOUR);
+  if (i < 110) return null;
+  const c = m.c.slice(Math.max(0, i - 150), i + 1);
+  const r = c.slice(1).map((x, j) => Math.log(x / c[j]));
+  const sd = Math.sqrt(sum(r.slice(-48).map(x => x * x)) / 48);
+  return sd ? { coin: m.coin, px: m.c[i], r, sd } : null;
 }
 
 // confronto di forme: le 100 sequenze di 10 ore piu' simili, e le 4 ore successive
@@ -53,16 +63,14 @@ const AGENTS = {
   Caso: top => top.map(m => ({ m, s: Math.random() - .5 })) // controllo: chi non lo batte non vale niente
 };
 
-(async () => {
-  let S = { agents: {} };
-  try { S = JSON.parse(fs.readFileSync('stato.json')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
-  const { px, top } = await market(), now = Date.now();
-
+function step(S, markets, T) {
+  const views = markets.map(m => view(m, T)).filter(Boolean);
+  const px = Object.fromEntries(views.map(v => [v.coin, v.px]));
   for (const [name, think] of Object.entries(AGENTS)) {
     const a = S.agents[name] ??= { pnl: 0, n: 0, wins: 0, open: [], b: { n: 0, sum: 0, sq: 0 } };
     const done = [];
     a.open = a.open.filter(p => {
-      if (now - p.t < HOLD - 6e5 || !px[p.coin]) return true;
+      if (T - p.t < HOLD * HOUR || !px[p.coin]) return true;
       done.push(SIZE * (p.dir * (px[p.coin] / p.entry - 1) - COST));
       return false;
     });
@@ -73,10 +81,21 @@ const AGENTS = {
     }
     if (a.pnl <= -100) continue; // Omeostato: chi perde il 10% si ferma
     const held = new Set(a.open.map(p => p.coin));
-    think(top).filter(x => !held.has(x.m.coin)).sort((x, y) => Math.abs(y.s) - Math.abs(x.s))
+    think(views).filter(x => !held.has(x.m.coin)).sort((x, y) => Math.abs(y.s) - Math.abs(x.s))
       .slice(0, SLOTS - a.open.length)
-      .forEach(x => a.open.push({ coin: x.m.coin, dir: Math.sign(x.s), entry: x.m.px, t: now }));
+      .forEach(x => a.open.push({ coin: x.m.coin, dir: Math.sign(x.s), entry: x.m.px, t: T }));
   }
+}
+
+(async () => {
+  let S = { agents: {} };
+  try { S = JSON.parse(fs.readFileSync('stato.json')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  const markets = await market(), latest = Math.floor(Date.now() / HOUR) * HOUR;
+  S.start ??= new Date(latest).toISOString();
+  S.last ??= latest - HOUR; // primo giro: solo l'ora attuale, niente passato
+  let hours = 0;
+  for (let T = Math.max(S.last + HOUR, latest - 100 * HOUR); T <= latest; T += HOUR) { step(S, markets, T); hours++; }
+  S.last = latest;
 
   const tStat = b => {
     if (b.n < 2) return 0;
@@ -90,6 +109,6 @@ const AGENTS = {
     return `| ${name} | ${a.n} | ${a.n ? Math.round(100 * a.wins / a.n) : 0}% | ${a.pnl.toFixed(2)} | ${tStat(a.b).toFixed(2)} | ${a.open.length} | ${verdict} |`;
   });
   fs.writeFileSync('stato.json', JSON.stringify(S));
-  fs.writeFileSync('REPORT.md', `# Demo Omeostasi (soldi finti)\n\nAggiornato: ${new Date().toISOString()} (ora UTC)\n\n| Agente | Trade chiusi | Vinti | PnL € | t | Aperti | Giudizio |\n|---|---|---|---|---|---|---|\n${rows.join('\n')}\n`);
+  fs.writeFileSync('REPORT.md', `# Demo Omeostasi (soldi finti)\n\nAvviato: ${S.start} | Ultima ora elaborata: ${new Date(latest).toISOString()} (UTC), ore ripassate in questo giro: ${hours}\n\n| Agente | Trade chiusi | Vinti | PnL € | t | Aperti | Giudizio |\n|---|---|---|---|---|---|---|\n${rows.join('\n')}\n`);
   console.log(rows.join('\n'));
 })().catch(e => { console.error(e); process.exit(1); });
