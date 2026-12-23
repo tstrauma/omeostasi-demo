@@ -1,10 +1,10 @@
 # Demo Omeostasi (soldi finti)
 
-Avviato: 2026-12-15T10:00:00.000Z | Ultima ora elaborata: 2026-12-23T07:00:00.000Z (UTC), ore ripassate in questo giro: 6
+Avviato: 2026-12-15T10:00:00.000Z | Ultima ora elaborata: 2026-12-23T15:00:00.000Z (UTC), ore ripassate in questo giro: 8
 
 | Agente | Trade chiusi | Vinti | PnL € | t | Aperti | Giudizio |
 |---|---|---|---|---|---|---|
-| Trend | 117 | 46% | -53.85 | -1.06 | 3 | non batte il caso |
-| Rimbalzo | 97 | 48% | -5.87 | -0.09 | 1 | troppo presto |
-| Forma | 119 | 35% | -40.26 | -0.94 | 3 | non batte il caso |
-| Caso | 110 | 42% | -28.72 | -1.94 | 3 | controllo |
+| Trend | 119 | 45% | -59.28 | -1.24 | 3 | non batte il caso |
+| Rimbalzo | 101 | 48% | -5.79 | -0.07 | 3 | non batte il caso |
+| Forma | 125 | 37% | -37.99 | -0.89 | 3 | non batte il caso |
+| Caso | 114 | 43% | -27.23 | -1.81 | 3 | controllo |
